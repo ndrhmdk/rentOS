@@ -28,12 +28,14 @@ describe("listing search params", () => {
     expect(parseListingSearchParams(encoded)).toEqual(state);
   });
 
-  it("accepts legacy location as ward and clears place filters", () => {
+  it("preserves legacy location separately when ward and street are absent and clears place filters", () => {
     const state = parseListingSearchParams(
-      new URLSearchParams("location=Hải Châu&max_rent=4000000"),
+      new URLSearchParams("location=Trần Phú&max_rent=4000000"),
     );
-    expect(state.ward).toBe("Hải Châu");
+    expect(state.location).toBe("Trần Phú");
+    expect(state.ward).toBe("");
     expect(state.street).toBe("");
+    expect(toListingSearchParams(state).get("location")).toBe("Trần Phú");
 
     const cleared = clearPlace(
       toListingSearchParams({

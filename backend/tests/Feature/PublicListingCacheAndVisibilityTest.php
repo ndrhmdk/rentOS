@@ -38,7 +38,7 @@ class PublicListingCacheAndVisibilityTest extends TestCase
         $this->assertSame($miss->json('data'), $hit->json('data'));
     }
 
-    public function test_search_builds_results_after_an_existing_lock_times_out(): void
+    public function test_search_returns_503_after_an_existing_lock_times_out_when_cache_is_empty(): void
     {
         PublicListingFixture::published();
 
@@ -62,8 +62,8 @@ class PublicListingCacheAndVisibilityTest extends TestCase
 
         try {
             $this->getJson('/api/v1/listings?per_page=4')
-                ->assertOk()
-                ->assertHeader('X-Cache', 'MISS');
+                ->assertStatus(503)
+                ->assertHeader('Retry-After', '2');
         } finally {
             $lock->release();
         }

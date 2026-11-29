@@ -21,10 +21,11 @@ final class ListingSearchCriteria
         public ?string $pets,
         public int $page,
         public int $perPage,
+        public ?LocationQuery $location = null,
     ) {}
 
     public function hasPlaceFilter(): bool
     {
-        return $this->ward !== null || $this->street !== null;
+        return $this->ward !== null || $this->street !== null || $this->location !== null;
     }
 }

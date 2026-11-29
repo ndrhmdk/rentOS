@@ -43,6 +43,7 @@ export type TenancyListPage<T> = {
     per_page: number;
     total: number;
     last_page: number;
+    counts?: Record<string, number>;
   };
 };
 

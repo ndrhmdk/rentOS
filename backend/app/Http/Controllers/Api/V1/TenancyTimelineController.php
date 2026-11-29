@@ -43,6 +43,7 @@ class TenancyTimelineController extends Controller
             $owner,
             $request->integer('per_page', 20),
             $request->integer('page', 1),
+            $request->string('tab', 'all')->toString(),
         );
 
         return response()->json([
@@ -52,6 +53,7 @@ class TenancyTimelineController extends Controller
                 'per_page' => $page->perPage(),
                 'total' => $page->total(),
                 'last_page' => $page->lastPage(),
+                'counts' => $tenancies->countsForOwner($owner),
             ],
         ]);
     }

@@ -35,6 +35,7 @@ class ListingCacheService
         $payload = [
             'ward' => $criteria->ward?->value(),
             'street' => $criteria->street?->value(),
+            'location' => $criteria->location?->value(),
             'move_in_date' => $criteria->moveInDate ?? CarbonImmutable::today()->toDateString(),
             'min_rent' => $criteria->minRent,
             'max_rent' => $criteria->maxRent,

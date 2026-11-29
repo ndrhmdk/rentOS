@@ -50,8 +50,13 @@ class PublicListingsController extends Controller
             });
         } catch (LockTimeoutException) {
             $hit = $this->cachedSearchResponse($cache, $criteria);
+            if ($hit !== null) {
+                return $hit;
+            }
 
-            return $hit ?? $this->buildSearchResponse($cache, $criteria, $presentation);
+            return response()->json([
+                'message' => 'Hệ thống đang xử lý tìm kiếm, vui lòng thử lại sau giây lát.',
+            ], 503)->header('Retry-After', '2');
         }
     }
 
@@ -163,10 +168,11 @@ class PublicListingsController extends Controller
         /** @var list<string> $amenities */
         $amenities = array_values($request->input('amenities', []));
 
-        $ward = LocationQuery::fromInput(
-            $request->input('ward') ?? $request->input('location'),
-        );
+        $ward = LocationQuery::fromInput($request->input('ward'));
         $street = LocationQuery::fromInput($request->input('street'));
+        $location = ($ward === null && $street === null)
+            ? LocationQuery::fromInput($request->input('location'))
+            : null;
 
         return new ListingSearchCriteria(
             ward: $ward,
@@ -182,6 +188,7 @@ class PublicListingsController extends Controller
             pets: $request->input('pets'),
             page: $request->integer('page', 1),
             perPage: $request->integer('per_page', 12),
+            location: $location,
         );
     }
 }

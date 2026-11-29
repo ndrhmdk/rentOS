@@ -178,12 +178,19 @@ export default function OwnerListingsPage() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredRows.map(({ property: item, listing }) => {
                       const eligible =
+                        item.ready_unit_count ??
                         item.units?.filter(
                           (unit) =>
                             !unit.archived_at &&
                             unit.is_marketed &&
                             unit.operational_status === "READY",
-                        ).length ?? 0;
+                        ).length ??
+                        0;
+                      const totalUnits =
+                        item.unit_count ??
+                        item.units?.filter((unit) => !unit.archived_at)
+                          .length ??
+                        0;
                       const href = listing
                         ? `/owner/listings/${listing.id}`
                         : `/owner/listings/new?propertyId=${item.id}`;
@@ -201,9 +208,7 @@ export default function OwnerListingsPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-slate-700">
-                            {eligible} /{" "}
-                            {item.units?.filter((unit) => !unit.archived_at)
-                              .length ?? 0}
+                            {eligible} / {totalUnits}
                           </td>
                           <td className="px-4 py-3 text-slate-600">
                             {new Date(item.updated_at).toLocaleDateString(

@@ -12,23 +12,63 @@ class ListParticipantTenancies
     /**
      * @return LengthAwarePaginator<int, \stdClass>
      */
-    public function forOwner(User $owner, int $perPage = 20, int $page = 1): LengthAwarePaginator
+    public function forOwner(User $owner, int $perPage = 20, int $page = 1, string $tab = 'all'): LengthAwarePaginator
     {
-        return $this->forParticipant($owner, true, $perPage, $page);
+        return $this->forParticipant($owner, true, $perPage, $page, $tab);
+    }
+
+    /**
+     * @return array{all: int, waiting: int, revision: int, confirmed: int, active: int, history: int}
+     */
+    public function countsForOwner(User $owner): array
+    {
+        /** @var array<string, int|string> $byStatus */
+        $byStatus = DB::table('tenancies')
+            ->where('owner_id', $owner->id)
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->all();
+
+        $waiting = (int) ($byStatus['PENDING_CONFIRMATION'] ?? 0);
+        $revision = (int) ($byStatus['AWAITING_REVISION'] ?? 0);
+        $confirmed = (int) ($byStatus['CONFIRMED'] ?? 0);
+        $active = (int) ($byStatus['ACTIVE'] ?? 0);
+        $history = (int) ($byStatus['EXPIRED'] ?? 0)
+            + (int) ($byStatus['CANCELLED'] ?? 0)
+            + (int) ($byStatus['ENDED'] ?? 0);
+
+        return [
+            'all' => $waiting + $revision + $confirmed + $active + $history
+                + (int) collect($byStatus)->except([
+                    'PENDING_CONFIRMATION',
+                    'AWAITING_REVISION',
+                    'CONFIRMED',
+                    'ACTIVE',
+                    'EXPIRED',
+                    'CANCELLED',
+                    'ENDED',
+                ])->sum(),
+            'waiting' => $waiting,
+            'revision' => $revision,
+            'confirmed' => $confirmed,
+            'active' => $active,
+            'history' => $history,
+        ];
     }
 
     /**
      * @return LengthAwarePaginator<int, \stdClass>
      */
-    public function forTenant(User $tenant, int $perPage = 20, int $page = 1): LengthAwarePaginator
+    public function forTenant(User $tenant, int $perPage = 20, int $page = 1, string $tab = 'all'): LengthAwarePaginator
     {
-        return $this->forParticipant($tenant, false, $perPage, $page);
+        return $this->forParticipant($tenant, false, $perPage, $page, $tab);
     }
 
     /**
      * @return LengthAwarePaginator<int, \stdClass>
      */
-    private function forParticipant(User $viewer, bool $isOwner, int $perPage, int $page): LengthAwarePaginator
+    private function forParticipant(User $viewer, bool $isOwner, int $perPage, int $page, string $tab = 'all'): LengthAwarePaginator
     {
         $participantColumn = $isOwner
             ? 'tenancies.owner_id'
@@ -38,11 +78,25 @@ class ListParticipantTenancies
             ? 'tenancies.tenant_id'
             : 'tenancies.owner_id';
 
+        $query = $this->baseQuery($participantColumn, $counterpartyColumn, $viewer->id);
+        $this->applyTabFilter($query, $tab);
+
         /** @var LengthAwarePaginator<int, \stdClass> $pageResult */
-        $pageResult = $this->baseQuery($participantColumn, $counterpartyColumn, $viewer->id)
-            ->paginate($perPage, ['*'], 'page', $page);
+        $pageResult = $query->paginate($perPage, ['*'], 'page', $page);
 
         return $pageResult;
+    }
+
+    private function applyTabFilter(Builder $query, string $tab): void
+    {
+        match ($tab) {
+            'waiting' => $query->where('tenancies.status', 'PENDING_CONFIRMATION'),
+            'revision' => $query->where('tenancies.status', 'AWAITING_REVISION'),
+            'confirmed' => $query->where('tenancies.status', 'CONFIRMED'),
+            'active' => $query->where('tenancies.status', 'ACTIVE'),
+            'history' => $query->whereIn('tenancies.status', ['EXPIRED', 'CANCELLED', 'ENDED']),
+            default => null,
+        };
     }
 
     private function baseQuery(string $participantColumn, string $counterpartyColumn, string $viewerId): Builder
@@ -62,6 +116,7 @@ class ListParticipantTenancies
             ->join('users as counterparty', 'counterparty.id', '=', $counterpartyColumn)
             ->where($participantColumn, $viewerId)
             ->orderByDesc('tenancies.created_at')
+            ->orderBy('tenancies.id')
             ->select([
                 'tenancies.id',
                 'tenancies.unit_id',

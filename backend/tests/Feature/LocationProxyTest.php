@@ -70,13 +70,35 @@ class LocationProxyTest extends TestCase
         $this->withoutDefer();
 
         $this->getJson('/api/v1/locations/provinces')
-            ->assertStatus(503)
-            ->assertJsonPath('data', []);
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Đà Nẵng');
 
         $this->assertSame(
             ['success' => true, 'data' => [['code' => '48', 'name' => 'Đà Nẵng']]],
             Cache::get('tinhthanhpho.provinces'),
         );
+
+        $this->travel(6)->days();
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertStatus(503)
+            ->assertJsonPath('data', []);
+    }
+
+    public function test_legacy_cached_location_data_is_served_when_upstream_fails(): void
+    {
+        Cache::put('tinhthanhpho.provinces', [
+            'success' => true,
+            'data' => [['code' => '48', 'name' => 'Đà Nẵng']],
+        ], now()->addDay());
+
+        Http::fake([
+            'www.tinhthanhpho.com/api/v1/new-provinces*' => Http::response(['success' => false], 503),
+        ]);
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Đà Nẵng');
     }
 
     public function test_it_proxies_ward_lookups_and_rejects_invalid_province_codes(): void

@@ -17,10 +17,14 @@ export async function getTenantTenancies(options?: {
 export async function getOwnerTenancies(options?: {
   page?: number;
   perPage?: number;
+  tab?: string;
 }): Promise<TenancyListPage<ParticipantTenancySummary>> {
   const params = new URLSearchParams();
   params.set("page", String(options?.page ?? 1));
   params.set("per_page", String(options?.perPage ?? 20));
+  if (options?.tab && options.tab !== "all") {
+    params.set("tab", options.tab);
+  }
 
   return request<TenancyListPage<ParticipantTenancySummary>>(
     `/api/v1/owner/tenancies?${params.toString()}`,

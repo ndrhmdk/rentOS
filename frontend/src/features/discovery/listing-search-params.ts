@@ -8,6 +8,7 @@ export class ListingSearchValidationError extends Error {
 export type ListingSearchState = {
   ward: string;
   street: string;
+  location?: string;
   moveInDate: string;
   minRent: string;
   maxRent: string;
@@ -64,12 +65,14 @@ export function parseListingSearchParams(
   }
 
   const page = Number(params.get("page") ?? "1");
-  const ward =
-    cleanText(params.get("ward")) || cleanText(params.get("location"));
+  const ward = cleanText(params.get("ward"));
+  const street = cleanText(params.get("street"));
+  const location =
+    ward === "" && street === "" ? cleanText(params.get("location")) : "";
 
-  return {
+  const state: ListingSearchState = {
     ward,
-    street: cleanText(params.get("street")),
+    street,
     moveInDate,
     minRent: params.get("min_rent") ?? "",
     maxRent: params.get("max_rent") ?? "",
@@ -84,6 +87,12 @@ export function parseListingSearchParams(
     pets: params.get("pets") ?? "",
     page: Number.isInteger(page) && page > 0 ? page : 1,
   };
+
+  if (location !== "") {
+    state.location = location;
+  }
+
+  return state;
 }
 
 export function toListingSearchParams(
@@ -92,8 +101,12 @@ export function toListingSearchParams(
   const params = new URLSearchParams();
   const ward = state.ward.trim().replace(/\s+/g, " ");
   const street = state.street.trim().replace(/\s+/g, " ");
+  const location = (state.location ?? "").trim().replace(/\s+/g, " ");
   if (ward !== "") params.set("ward", ward);
   if (street !== "") params.set("street", street);
+  if (ward === "" && street === "" && location !== "") {
+    params.set("location", location);
+  }
   if (state.moveInDate !== "") params.set("move_in_date", state.moveInDate);
   if (state.minRent !== "") params.set("min_rent", state.minRent);
   if (state.maxRent !== "") params.set("max_rent", state.maxRent);

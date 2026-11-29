@@ -55,6 +55,7 @@ export type OwnerProperty = {
   policies?: unknown;
   units?: OwnerUnit[];
   unit_count?: number;
+  ready_unit_count?: number;
   occupancy?: OccupancyBadge;
   listing?: OwnerPropertyListingSummary | OwnerListing | null;
   archived_at: string | null;

@@ -124,8 +124,12 @@ class PublicListingSearchTest extends TestCase
 
         $this->getJson('/api/v1/listings?location='.urlencode('Hải Châu'))
             ->assertOk()
-            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', $exact->listingId);
+
+        $this->getJson('/api/v1/listings?location='.urlencode('Đà Nẵng'))
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
 
         $this->getJson('/api/v1/listings?street='.urlencode('Trần Phú'))
             ->assertOk()

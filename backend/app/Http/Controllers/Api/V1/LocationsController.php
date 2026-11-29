@@ -59,8 +59,11 @@ class LocationsController extends Controller
                 return $payload;
             }, ['seconds' => 15]);
         } catch (Throwable) {
-            // A failed refresh must not overwrite the last good stale value.
-            $data = null;
+            // A failed refresh must not overwrite the last good stale value (including legacy pre-flexible entries).
+            $fallback = $cache->get($key);
+            $data = is_array($fallback) && ($fallback['success'] ?? false) === true
+                ? $fallback
+                : null;
         }
 
         if (! is_array($data)) {

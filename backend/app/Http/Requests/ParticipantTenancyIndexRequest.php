@@ -19,6 +19,7 @@ class ParticipantTenancyIndexRequest extends FormRequest
         return [
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'tab' => ['sometimes', 'string', 'in:all,waiting,revision,confirmed,active,history'],
         ];
     }
 }

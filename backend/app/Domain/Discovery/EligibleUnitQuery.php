@@ -85,6 +85,13 @@ final class EligibleUnitQuery
                 [$needle],
             );
             $query->orderByDesc('relevance')->orderBy('discovery_listings.id');
+        } elseif ($criteria->location !== null) {
+            $needle = $criteria->location->value();
+            $query->selectRaw(
+                'MAX('.self::relevanceExpression().') as relevance',
+                [$needle, $needle, $needle],
+            );
+            $query->orderByDesc('relevance')->orderBy('discovery_listings.id');
         } else {
             $query->selectRaw('MAX(discovery_listings.created_at) as published_at');
             $query->orderByDesc('published_at')->orderBy('discovery_listings.id');
@@ -133,6 +140,16 @@ final class EligibleUnitQuery
             $unitQuery->whereRaw(
                 self::folded('?').' <% '.self::folded('discovery_properties.address_line'),
                 [$criteria->street->value()],
+            );
+        }
+
+        if ($criteria->location !== null) {
+            $needle = $criteria->location->value();
+            $unitQuery->whereRaw(
+                '('.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.address_line, '')")
+                .' OR '.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.ward, '')")
+                .' OR '.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.city, '')").')',
+                [$needle, $needle, $needle],
             );
         }
 
@@ -213,15 +230,23 @@ final class EligibleUnitQuery
      */
     private static function order(Builder|QueryBuilder $unitQuery, ListingSearchCriteria $criteria): void
     {
-        if ($criteria->street === null) {
-            $unitQuery->orderByDesc('discovery_listings.created_at')->orderBy('discovery_listings.id');
+        if ($criteria->street !== null) {
+            $needle = $criteria->street->value();
+            $unitQuery->orderByRaw(self::streetRelevanceExpression().' DESC', [$needle])
+                ->orderBy('discovery_listings.id');
 
             return;
         }
 
-        $needle = $criteria->street->value();
-        $unitQuery->orderByRaw(self::streetRelevanceExpression().' DESC', [$needle])
-            ->orderBy('discovery_listings.id');
+        if ($criteria->location !== null) {
+            $needle = $criteria->location->value();
+            $unitQuery->orderByRaw(self::relevanceExpression().' DESC', [$needle, $needle, $needle])
+                ->orderBy('discovery_listings.id');
+
+            return;
+        }
+
+        $unitQuery->orderByDesc('discovery_listings.created_at')->orderBy('discovery_listings.id');
     }
 
     public static function streetRelevanceExpression(): string

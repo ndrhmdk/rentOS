@@ -49,6 +49,9 @@ class OwnerPropertySummaryResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'unit_count' => $units->count(),
+            'ready_unit_count' => $units
+                ->filter(fn ($unit): bool => (bool) $unit->is_marketed && (string) $unit->operational_status === 'READY')
+                ->count(),
             'occupancy' => UnitOccupancy::listBadge(
                 (string) $this->rental_arrangement,
                 $classified,
