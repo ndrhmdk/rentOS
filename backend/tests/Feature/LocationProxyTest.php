@@ -35,6 +35,50 @@ class LocationProxyTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_it_serves_stale_location_data_while_refreshing_it(): void
+    {
+        Http::fakeSequence()
+            ->push(['success' => true, 'data' => [['code' => '48', 'name' => 'Đà Nẵng']]])
+            ->push(['success' => true, 'data' => [['code' => '48', 'name' => 'Đà Nẵng mới']]]);
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Đà Nẵng');
+
+        $this->travel(2)->days();
+        $this->withoutDefer();
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Đà Nẵng');
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Đà Nẵng mới');
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_failed_location_refresh_preserves_the_last_good_stale_value(): void
+    {
+        Http::fakeSequence()
+            ->push(['success' => true, 'data' => [['code' => '48', 'name' => 'Đà Nẵng']]])
+            ->push(['success' => false], 503);
+
+        $this->getJson('/api/v1/locations/provinces')->assertOk();
+        $this->travel(2)->days();
+        $this->withoutDefer();
+
+        $this->getJson('/api/v1/locations/provinces')
+            ->assertStatus(503)
+            ->assertJsonPath('data', []);
+
+        $this->assertSame(
+            ['success' => true, 'data' => [['code' => '48', 'name' => 'Đà Nẵng']]],
+            Cache::get('tinhthanhpho.provinces'),
+        );
+    }
+
     public function test_it_proxies_ward_lookups_and_rejects_invalid_province_codes(): void
     {
         Http::fake([

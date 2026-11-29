@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Dedoc\Scramble\Attributes\Header;
 use Dedoc\Scramble\Attributes\HeaderParameter;
 use Dedoc\Scramble\Attributes\Response;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -40,56 +41,53 @@ class PublicListingsController extends Controller
             return $hit;
         }
 
-        $mutexKey = $cache->searchKey($criteria).':building';
-        $wonMutex = Cache::add($mutexKey, 1, 10);
-
-        if (! $wonMutex) {
-            usleep(100_000);
-            $hit = $this->cachedSearchResponse($cache, $criteria);
-            if ($hit !== null) {
-                return $hit;
-            }
-        }
-
+        $lock = Cache::lock($cache->searchKey($criteria).':building', 30);
         try {
-            $hit = $this->cachedSearchResponse($cache, $criteria);
-            if ($hit !== null) {
-                return $hit;
-            }
+            return $lock->block(2, function () use ($cache, $criteria, $presentation): JsonResponse {
+                $hit = $this->cachedSearchResponse($cache, $criteria);
 
-            return DB::transaction(function () use ($criteria, $presentation, $cache): JsonResponse {
-                ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria);
-                $listings = $presentation->cardsFor($pageIds, $criteria);
-
-                $meta = [
-                    'current_page' => $criteria->page,
-                    'per_page' => $criteria->perPage,
-                    'total' => $total,
-                    'last_page' => max(1, (int) ceil($total / $criteria->perPage)),
-                ];
-
-                if ($criteria->moveInDate !== null) {
-                    $meta['result_label'] = $total.' tin đăng còn trống từ '.CarbonImmutable::parse($criteria->moveInDate)->format('d/m/Y');
-                }
-
-                $data = PublicListingCardResource::collection($listings)->resolve();
-
-                $cache->putSearch($criteria, [
-                    'data' => $data,
-                    'meta' => $meta,
-                    'listing_ids' => $pageIds,
-                ]);
-
-                return response()->json([
-                    'data' => $data,
-                    'meta' => $meta,
-                ])->header('X-Cache', 'MISS');
+                return $hit ?? $this->buildSearchResponse($cache, $criteria, $presentation);
             });
-        } finally {
-            if ($wonMutex) {
-                Cache::forget($mutexKey);
-            }
+        } catch (LockTimeoutException) {
+            $hit = $this->cachedSearchResponse($cache, $criteria);
+
+            return $hit ?? $this->buildSearchResponse($cache, $criteria, $presentation);
         }
+    }
+
+    private function buildSearchResponse(
+        ListingCacheService $cache,
+        ListingSearchCriteria $criteria,
+        ListingPresentation $presentation,
+    ): JsonResponse {
+        return DB::transaction(function () use ($criteria, $presentation, $cache): JsonResponse {
+            ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria);
+            $listings = $presentation->cardsFor($pageIds, $criteria);
+
+            $meta = [
+                'current_page' => $criteria->page,
+                'per_page' => $criteria->perPage,
+                'total' => $total,
+                'last_page' => max(1, (int) ceil($total / $criteria->perPage)),
+            ];
+
+            if ($criteria->moveInDate !== null) {
+                $meta['result_label'] = $total.' tin đăng còn trống từ '.CarbonImmutable::parse($criteria->moveInDate)->format('d/m/Y');
+            }
+
+            $data = PublicListingCardResource::collection($listings)->resolve();
+
+            $cache->putSearch($criteria, [
+                'data' => $data,
+                'meta' => $meta,
+                'listing_ids' => $pageIds,
+            ]);
+
+            return response()->json([
+                'data' => $data,
+                'meta' => $meta,
+            ])->header('X-Cache', 'MISS');
+        });
     }
 
     private function cachedSearchResponse(ListingCacheService $cache, ListingSearchCriteria $criteria): ?JsonResponse
