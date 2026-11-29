@@ -2,6 +2,9 @@
 
 A long-term rental management platform for Da Nang, Vietnam — connecting verified property owners and prospective tenants with structured discovery, private favourites, idempotent rental enquiries, immutable contract proposals/renewals, moderation/report workflows, and real-time operational monitoring.
 
+> [!NOTE]
+> **Project Demo Video:** Watch the end-to-end RentOS walkthrough on YouTube: [https://youtu.be/5_gkJBKEmgQ](https://youtu.be/5_gkJBKEmgQ)
+
 ---
 
 ## 1. Tech Stack & Verified Runtime Versions
