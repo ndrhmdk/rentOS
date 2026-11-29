@@ -56,13 +56,11 @@ function cleanText(value: string | null): string {
   return (value ?? "").trim().replace(/\s+/g, " ");
 }
 
-export function parseListingSearchParams(
+export function readListingSearchParams(
   params: URLSearchParams,
-): ListingSearchState {
-  const moveInDate = params.get("move_in_date") ?? "";
-  if (moveInDate !== "" && !isIsoDate(moveInDate)) {
-    throw new ListingSearchValidationError("Ngày nhận phòng không hợp lệ.");
-  }
+): { state: ListingSearchState; error: string | null } {
+  const requestedDate = params.get("move_in_date") ?? "";
+  const invalidDate = requestedDate !== "" && !isIsoDate(requestedDate);
 
   const page = Number(params.get("page") ?? "1");
   const ward = cleanText(params.get("ward"));
@@ -73,7 +71,7 @@ export function parseListingSearchParams(
   const state: ListingSearchState = {
     ward,
     street,
-    moveInDate,
+    moveInDate: invalidDate ? "" : requestedDate,
     minRent: params.get("min_rent") ?? "",
     maxRent: params.get("max_rent") ?? "",
     unitKind: params.get("unit_kind") ?? "",
@@ -92,6 +90,12 @@ export function parseListingSearchParams(
     state.location = location;
   }
 
+  return { state, error: invalidDate ? "Ngày nhận phòng không hợp lệ." : null };
+}
+
+export function parseListingSearchParams(params: URLSearchParams): ListingSearchState {
+  const { state, error } = readListingSearchParams(params);
+  if (error !== null) throw new ListingSearchValidationError(error);
   return state;
 }
 

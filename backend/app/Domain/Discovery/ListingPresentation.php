@@ -12,7 +12,6 @@ use App\Models\Unit;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 final class ListingPresentation
 {
@@ -34,7 +33,7 @@ final class ListingPresentation
             12,
         );
         $units = $this->eligibleUnits([$model->property_id], $criteria)->get();
-        $this->attachUnitPresentation($units, $model->property, null);
+        $this->attachUnitPresentation($units, $model->property, null, CarbonImmutable::now());
 
         $media = $this->selectedMedia($model->property_id);
         $model->setAttribute('public_gallery', $this->mediaPayload($media->whereNull('unit_id')));
@@ -63,12 +62,17 @@ final class ListingPresentation
      * @param  list<string>  $listingIds
      * @return Collection<int, Listing>
      */
-    public function cardsFor(array $listingIds, ListingSearchCriteria $criteria, bool $requireFree = true): Collection
-    {
+    public function cardsFor(
+        array $listingIds,
+        ListingSearchCriteria $criteria,
+        bool $requireFree = true,
+        ?CarbonImmutable $asOf = null,
+    ): Collection {
         if ($listingIds === []) {
             return collect();
         }
 
+        $asOf ??= CarbonImmutable::now();
         $listings = Listing::query()
             ->publiclyVisible()
             ->with(['property', 'coverMedia'])
@@ -77,7 +81,7 @@ final class ListingPresentation
             ->keyBy(fn (Listing $listing): string => (string) $listing->id);
 
         $propertyIds = $listings->pluck('property_id')->map(fn (mixed $id): string => (string) $id)->all();
-        $allUnits = $this->eligibleUnits($propertyIds, $criteria, $requireFree)->get();
+        $allUnits = $this->eligibleUnits($propertyIds, $criteria, $requireFree, $asOf)->get();
         $units = $allUnits->groupBy(
             fn (Unit $unit): string => (string) $unit->property_id,
         );
@@ -92,16 +96,13 @@ final class ListingPresentation
             ->groupBy(fn (PropertyMedia $item): string => (string) $item->property_id);
 
         $allUnitIds = $allUnits->pluck('id')->all();
-        $allBlocks = $allUnitIds === [] ? collect() : DB::table('tenancies')
+        $allBlocks = $allUnitIds === [] ? collect() : UnitAvailability::blockingTenancies($asOf)
             ->whereIn('unit_id', $allUnitIds)
-            ->whereIn('status', ['PENDING_CONFIRMATION', 'CONFIRMED', 'ACTIVE'])
-            ->whereNotNull('blocked_start_date')
-            ->whereNotNull('blocked_end_date')
             ->get(['unit_id', 'blocked_start_date', 'blocked_end_date'])
             ->groupBy(fn (object $row): string => (string) $row->unit_id);
 
         return collect($listingIds)
-            ->map(function (string $id) use ($listings, $units, $photos, $allBlocks, $criteria): ?Listing {
+            ->map(function (string $id) use ($listings, $units, $photos, $allBlocks, $criteria, $asOf): ?Listing {
                 $listing = $listings->get($id);
                 if ($listing === null) {
                     return null;
@@ -112,6 +113,7 @@ final class ListingPresentation
                     $listingUnits,
                     $listing->property,
                     $criteria->moveInDate,
+                    $asOf,
                     $allBlocks,
                     $propertyPhotos,
                 );
@@ -131,10 +133,14 @@ final class ListingPresentation
      * @param  list<string>  $propertyIds
      * @return Builder<Unit>
      */
-    private function eligibleUnits(array $propertyIds, ListingSearchCriteria $criteria, bool $requireFree = false): Builder
-    {
+    private function eligibleUnits(
+        array $propertyIds,
+        ListingSearchCriteria $criteria,
+        bool $requireFree = false,
+        ?CarbonImmutable $asOf = null,
+    ): Builder {
         $query = Unit::query()->select('units.*')->whereIn('units.property_id', $propertyIds);
-        EligibleUnitQuery::constrain($query, $criteria, $requireFree);
+        EligibleUnitQuery::constrain($query, $criteria, $requireFree, $asOf);
 
         return $query;
     }
@@ -148,15 +154,13 @@ final class ListingPresentation
         Collection $units,
         Property $property,
         ?string $moveInDate,
+        CarbonImmutable $asOf,
         ?Collection $preloadedBlocks = null,
         ?Collection $preloadedMedia = null,
     ): void {
-        $today = CarbonImmutable::today()->toDateString();
-        $blocks = $preloadedBlocks ?? DB::table('tenancies')
+        $today = $asOf->toDateString();
+        $blocks = $preloadedBlocks ?? UnitAvailability::blockingTenancies($asOf)
             ->whereIn('unit_id', $units->pluck('id'))
-            ->whereIn('status', ['PENDING_CONFIRMATION', 'CONFIRMED', 'ACTIVE'])
-            ->whereNotNull('blocked_start_date')
-            ->whereNotNull('blocked_end_date')
             ->get(['unit_id', 'blocked_start_date', 'blocked_end_date'])
             ->groupBy(fn (object $row): string => (string) $row->unit_id);
 

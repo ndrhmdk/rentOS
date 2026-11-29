@@ -3,9 +3,28 @@
 namespace App\Domain\Discovery;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
 
 final class UnitAvailability
 {
+    public static function blockingTenancies(CarbonImmutable $asOf): Builder
+    {
+        return DB::table('tenancies')
+            ->whereNotNull('blocked_start_date')
+            ->whereNotNull('blocked_end_date')
+            ->where(function (Builder $blocking) use ($asOf): void {
+                $blocking->whereIn('status', ['CONFIRMED', 'ACTIVE', 'AWAITING_REVISION'])
+                    ->orWhere(function (Builder $pending) use ($asOf): void {
+                        $pending->where('status', 'PENDING_CONFIRMATION')
+                            ->where(function (Builder $deadline) use ($asOf): void {
+                                $deadline->whereNull('confirmation_expires_at')
+                                    ->orWhere('confirmation_expires_at', '>', $asOf->toIso8601String());
+                            });
+                    });
+            });
+    }
+
     /**
      * @param  list<array{start: string, end: string}>  $blocks
      * @return array{available_now: bool, available_from: ?string, available_until: ?string, label: string}

@@ -37,15 +37,16 @@ final class EligibleUnitQuery
     /**
      * @return array{ids: list<string>, total: int}
      */
-    public static function matchingListingPage(ListingSearchCriteria $criteria): array
+    public static function matchingListingPage(ListingSearchCriteria $criteria, ?CarbonImmutable $asOf = null): array
     {
+        $asOf ??= CarbonImmutable::now();
         self::useWordSimilarityThreshold();
 
         $total = (int) DB::query()
-            ->fromSub(self::matchingListingIdBaseQuery($criteria)->toBase(), 'matched_listings')
+            ->fromSub(self::matchingListingIdBaseQuery($criteria, $asOf)->toBase(), 'matched_listings')
             ->count();
 
-        $ids = self::matchingListingIdPageQuery($criteria)
+        $ids = self::matchingListingIdPageQuery($criteria, $asOf)
             ->offset(($criteria->page - 1) * $criteria->perPage)
             ->limit($criteria->perPage)
             ->pluck('listing_id')
@@ -60,10 +61,10 @@ final class EligibleUnitQuery
      *
      * @return Builder<Unit>
      */
-    private static function matchingListingIdBaseQuery(ListingSearchCriteria $criteria): Builder
+    private static function matchingListingIdBaseQuery(ListingSearchCriteria $criteria, CarbonImmutable $asOf): Builder
     {
         $query = Unit::query()->select('discovery_listings.id as listing_id');
-        self::constrain($query, $criteria, true);
+        self::constrain($query, $criteria, true, $asOf);
         $query->groupBy('discovery_listings.id');
 
         return $query;
@@ -74,9 +75,9 @@ final class EligibleUnitQuery
      *
      * @return Builder<Unit>
      */
-    private static function matchingListingIdPageQuery(ListingSearchCriteria $criteria): Builder
+    private static function matchingListingIdPageQuery(ListingSearchCriteria $criteria, CarbonImmutable $asOf): Builder
     {
-        $query = self::matchingListingIdBaseQuery($criteria);
+        $query = self::matchingListingIdBaseQuery($criteria, $asOf);
 
         if ($criteria->street !== null) {
             $needle = $criteria->street->value();
@@ -105,8 +106,12 @@ final class EligibleUnitQuery
      *
      * @param  Builder<TModel>|QueryBuilder  $unitQuery
      */
-    public static function constrain(Builder|QueryBuilder $unitQuery, ListingSearchCriteria $criteria, bool $requireFree): void
-    {
+    public static function constrain(
+        Builder|QueryBuilder $unitQuery,
+        ListingSearchCriteria $criteria,
+        bool $requireFree,
+        ?CarbonImmutable $asOf = null,
+    ): void {
         $unitQuery
             ->join('properties as discovery_properties', 'discovery_properties.id', '=', 'units.property_id')
             ->join('listings as discovery_listings', 'discovery_listings.property_id', '=', 'discovery_properties.id')
@@ -199,27 +204,17 @@ final class EligibleUnitQuery
         }
 
         if ($requireFree) {
-            $availabilityStart = $criteria->moveInDate ?? CarbonImmutable::today()->toDateString();
-            $nowUtc = CarbonImmutable::now()->utc()->toDateTimeString();
-            $unitQuery->whereRaw(
-                "NOT EXISTS (
-                    SELECT 1
-                    FROM tenancies blocking
-                    WHERE blocking.unit_id = units.id
-                      AND (
-                        blocking.status IN ('CONFIRMED', 'ACTIVE', 'AWAITING_REVISION')
-                        OR (
-                          blocking.status = 'PENDING_CONFIRMATION'
-                          AND (blocking.confirmation_expires_at IS NULL OR blocking.confirmation_expires_at > ?)
-                        )
-                      )
-                      AND blocking.blocked_start_date IS NOT NULL
-                      AND blocking.blocked_end_date IS NOT NULL
-                      AND daterange(blocking.blocked_start_date, blocking.blocked_end_date + 1, '[)')
-                          && daterange(?::date, (?::date + make_interval(months => units.minimum_rental_months))::date, '[)')
-                )",
-                [$nowUtc, $availabilityStart, $availabilityStart],
-            );
+            $asOf ??= CarbonImmutable::now();
+            $availabilityStart = $criteria->moveInDate ?? $asOf->toDateString();
+            $blocking = UnitAvailability::blockingTenancies($asOf)
+                ->selectRaw('1')
+                ->whereColumn('tenancies.unit_id', 'units.id')
+                ->whereRaw(
+                    "daterange(blocked_start_date, blocked_end_date + 1, '[)')
+                        && daterange(?::date, (?::date + make_interval(months => units.minimum_rental_months))::date, '[)')",
+                    [$availabilityStart, $availabilityStart],
+                );
+            $unitQuery->whereNotExists($blocking);
         }
     }
 

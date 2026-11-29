@@ -129,6 +129,32 @@ describe("UnitEditor", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it("rejects a decimal deposit and saves valid thousands grouping", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getOwnerProperty).mockResolvedValue(property());
+    vi.mocked(updateOwnerUnit).mockResolvedValue(undefined as never);
+    render(<UnitEditor propertyId="property-1" unitId="unit-1" />);
+
+    const deposit = await screen.findByLabelText("Tiền đặt cọc (VND)");
+    const save = screen.getByRole("button", { name: "Lưu phòng" });
+    await user.clear(deposit);
+    await user.paste("5.5");
+    await user.click(save);
+
+    expect(screen.getByRole("alert").textContent).toContain("Số tiền không hợp lệ");
+    expect(updateOwnerUnit).not.toHaveBeenCalled();
+
+    await user.clear(deposit);
+    await user.paste("5.000.000");
+    await user.click(save);
+
+    expect(updateOwnerUnit).toHaveBeenCalledWith(
+      "property-1",
+      "unit-1",
+      expect.objectContaining({ deposit: 5000000 }),
+    );
+  });
+
   it("shows a generic error when saving fails without an API response", async () => {
     const user = userEvent.setup();
     vi.mocked(getOwnerProperty).mockResolvedValue(property());

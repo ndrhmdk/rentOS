@@ -68,6 +68,13 @@ export default function TenantContractsPage() {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
+  function selectPage(nextPage: number) {
+    if (nextPage === page) return;
+    setLoading(true);
+    setError("");
+    setPage(nextPage);
+  }
+
   useEffect(() => {
     let active = true;
 
@@ -144,7 +151,7 @@ export default function TenantContractsPage() {
         >
           Đang tải đề xuất và hợp đồng…
         </div>
-      ) : tenancies.length === 0 ? (
+      ) : error ? null : tenancies.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <h2 className="text-lg font-bold text-slate-900">
             Chưa có đề xuất hoặc hợp đồng thuê
@@ -267,7 +274,7 @@ export default function TenantContractsPage() {
               <Pagination
                 current={page}
                 lastPage={lastPage}
-                onSelect={setPage}
+                onSelect={selectPage}
               />
             </div>
           )}

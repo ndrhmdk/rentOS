@@ -18,9 +18,7 @@ const INVALID_MONEY_MESSAGE =
 
 function isInvalidMoneyInput(raw: string): boolean {
   const trimmed = raw.trim();
-  if (trimmed === "") return false;
-  if (/[^\d.\s]/.test(trimmed)) return true;
-  return trimmed.replace(/[.\s]/g, "") === "";
+  return !/^\d*$/.test(trimmed) && !/^\d{1,3}([. \u00a0\u202f])\d{3}(?:\1\d{3})*$/.test(trimmed);
 }
 
 export function MoneyField({
@@ -34,26 +32,20 @@ export function MoneyField({
 }: MoneyFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [digits, setDigits] = useState(() => moneyDigits(defaultValue));
-  const [invalidInput, setInvalidInput] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const invalid = draft !== null && isInvalidMoneyInput(draft);
   const current =
-    invalidInput !== null
+    invalid
       ? ""
       : value === undefined
         ? digits
         : value.replace(/\D/g, "");
 
   function change(next: string) {
-    if (isInvalidMoneyInput(next)) {
-      setInvalidInput(next);
-      inputRef.current?.setCustomValidity(INVALID_MONEY_MESSAGE);
-      if (value === undefined) setDigits("");
-      onValueChange?.("");
-      return;
-    }
-
-    setInvalidInput(null);
-    inputRef.current?.setCustomValidity("");
-    const cleaned = next.replace(/\D/g, "");
+    setDraft(next);
+    const invalid = isInvalidMoneyInput(next);
+    inputRef.current?.setCustomValidity(invalid ? INVALID_MONEY_MESSAGE : "");
+    const cleaned = invalid ? "" : next.replace(/\D/g, "");
     if (value === undefined) setDigits(cleaned);
     onValueChange?.(cleaned);
   }
@@ -66,13 +58,19 @@ export function MoneyField({
         type="text"
         inputMode="numeric"
         autoComplete="off"
-        value={invalidInput ?? formatGroupedMoney(current)}
+        value={draft ?? formatGroupedMoney(current)}
+        onFocus={() => {
+          if (!invalid) setDraft(current);
+        }}
+        onBlur={() => {
+          if (!invalid) setDraft(null);
+        }}
         onChange={(event) => change(event.target.value)}
-        aria-invalid={invalidInput !== null ? "true" : undefined}
+        aria-invalid={invalid ? "true" : undefined}
         required={required}
         className={className}
       />
-      {invalidInput !== null ? (
+      {invalid ? (
         <p role="alert" className="mt-1 text-xs font-medium text-rose-600">
           {INVALID_MONEY_MESSAGE}
         </p>

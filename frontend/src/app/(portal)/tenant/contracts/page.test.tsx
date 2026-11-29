@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TenantContractsPage from "./page";
 import { getTenantTenancies } from "@/lib/tenancies/api";
+import type { TenancyListPage, TenantTenancy } from "@/lib/tenancies/types";
 import { ApiError } from "@/lib/http/client";
 
 const mockPush = vi.fn();
@@ -135,6 +136,40 @@ describe("TenantContractsPage", () => {
     await waitFor(() => {
       expect(mockReplace).toHaveBeenCalledWith("/login");
     });
+  });
+
+  it("hides the previous page during navigation and retries the requested page", async () => {
+    const user = userEvent.setup();
+    const first = {
+      id: "first",
+      unit_label: "Phòng trang một",
+      property_name: "Nhà mẫu",
+      status: "ACTIVE",
+      pending_contract_version: null,
+      latest_confirmed_contract_version: null,
+    } as TenantTenancy;
+    const last = { ...first, id: "last", unit_label: "Phòng trang hai" };
+    const page = { current_page: 1, per_page: 20, total: 21, last_page: 2 };
+    const secondPage = Promise.withResolvers<TenancyListPage<TenantTenancy>>();
+    vi.mocked(getTenantTenancies)
+      .mockResolvedValueOnce({ data: [first], meta: page })
+      .mockReturnValueOnce(secondPage.promise)
+      .mockResolvedValueOnce({ data: [last], meta: { ...page, current_page: 2 } });
+
+    render(<TenantContractsPage />);
+    await screen.findByText("Phòng trang một");
+    await user.click(screen.getByRole("button", { name: "Trang sau" }));
+
+    expect(screen.getByText("Đang tải đề xuất và hợp đồng…")).toBeTruthy();
+    expect(screen.queryByText("Phòng trang một")).toBeNull();
+    secondPage.reject(new ApiError(500, "Lỗi máy chủ"));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Phòng trang một")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Phòng trang hai")).toBeTruthy();
+    expect(getTenantTenancies).toHaveBeenLastCalledWith({ page: 2, perPage: 20 });
+    expect(screen.getByRole("button", { name: "2" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("displays retryable error message on generic API failure", async () => {

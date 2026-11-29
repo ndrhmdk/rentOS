@@ -196,11 +196,30 @@ describe("ListingFilters", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it("does not crash on invalid move_in_date URL params and preserves billion-VND price inputs", async () => {
+  it("submits a new street search while dropping only the invalid date", async () => {
     const user = userEvent.setup();
-    expect(() => renderFilters("move_in_date=invalid")).not.toThrow();
+    renderFilters("move_in_date=2026-11-31&min_rent=3500000&page=3");
+    await user.type(screen.getByLabelText("Đường:"), "Trần Phú");
+    await user.click(screen.getByRole("button", { name: "Tìm kiếm" }));
 
-    cleanup();
+    expect(lastQuery().get("street")).toBe("Trần Phú");
+    expect(lastQuery().get("min_rent")).toBe("3500000");
+    expect(lastQuery().get("move_in_date")).toBeNull();
+    expect(lastQuery().get("page")).toBeNull();
+  });
+
+  it("clears a legacy location without dropping other filters", async () => {
+    const user = userEvent.setup();
+    renderFilters("location=Trần+Phú&min_rent=3500000&page=3");
+    await user.click(screen.getByRole("button", { name: "Xóa địa điểm" }));
+
+    expect(lastQuery().get("location")).toBeNull();
+    expect(lastQuery().get("min_rent")).toBe("3500000");
+    expect(lastQuery().get("page")).toBe("1");
+  });
+
+  it("preserves billion-VND price inputs", async () => {
+    const user = userEvent.setup();
     renderFilters("max_rent=1000000000");
     await user.click(screen.getByRole("button", { name: /Đến 1\.000 triệu/ }));
     const maxInput = screen.getByLabelText(/Tối đa/) as HTMLInputElement;

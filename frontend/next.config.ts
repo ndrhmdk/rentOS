@@ -15,7 +15,7 @@ function storagePatternsFromOrigin(origin: string): RemotePatternEntry[] {
     const base = {
       protocol,
       hostname: url.hostname,
-      ...(url.port ? { port: url.port } : {}),
+      port: url.port,
     };
     return [
       { ...base, pathname: "/storage/v1/object/public/**" },

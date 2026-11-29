@@ -12,14 +12,25 @@ class PersonalAccessTokenResource extends JsonResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
+        $expiration = (int) config('sanctum.expiration');
+        $systemDeadline = $expiration === 0 ? null : $this->created_at->copy()->addMinutes($expiration);
+        $tokenDeadline = $this->expires_at;
+        $systemDeadlineApplies = $systemDeadline !== null
+            && ($tokenDeadline === null || $systemDeadline->lessThanOrEqualTo($tokenDeadline));
+        $expiresAt = $systemDeadlineApplies ? $systemDeadline : $tokenDeadline;
+        $now = now();
+        $expired = $expiresAt !== null && ($systemDeadlineApplies
+            ? $expiresAt->lessThanOrEqualTo($now)
+            : $expiresAt->lessThan($now));
+
         return [
             'id' => (string) $this->getKey(),
             'name' => $this->name,
             'abilities' => $this->abilities,
             'created_at' => $this->created_at,
             'last_used_at' => $this->last_used_at,
-            'expires_at' => $this->expires_at,
-            'status' => $this->expires_at !== null && $this->expires_at->isPast() ? 'EXPIRED' : 'ACTIVE',
+            'expires_at' => $expiresAt,
+            'status' => $expired ? 'EXPIRED' : 'ACTIVE',
         ];
     }
 }

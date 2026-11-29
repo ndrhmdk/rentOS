@@ -160,6 +160,37 @@ class PersonalAccessTokensTest extends TestCase
         $this->getJson('/api/v1/tenant/reports')->assertUnauthorized();
     }
 
+    public function test_token_status_and_reported_deadline_follow_the_authentication_limit(): void
+    {
+        $this->freezeSecond();
+        config(['sanctum.expiration' => 10080]);
+        $user = User::factory()->create();
+        $shortDeadline = now()->addDay();
+        $systemDeadline = now()->addDays(7);
+        $short = $user->createToken('short', ['account:read'], $shortDeadline);
+        $long = $user->createToken('long', ['account:read'], now()->addDays(30));
+        $system = $user->createToken('system', ['account:read']);
+
+        $before = $this->actingAs($user, 'web')->getJson(self::PATH)->assertOk();
+        $beforeByName = collect($before->json('data'))->keyBy('name');
+        $this->assertSame($shortDeadline->toJSON(), $beforeByName->get('short')['expires_at']);
+        foreach (['long', 'system'] as $name) {
+            $this->assertSame($systemDeadline->toJSON(), $beforeByName->get($name)['expires_at']);
+            $this->assertSame('ACTIVE', $beforeByName->get($name)['status']);
+        }
+
+        $this->travelTo($systemDeadline);
+        foreach ([$short, $long, $system] as $token) {
+            Auth::forgetGuards();
+            $this->withToken($token->plainTextToken)->getJson('/api/v1/me')->assertUnauthorized();
+        }
+
+        Auth::forgetGuards();
+        $this->withoutToken();
+        $this->actingAs($user, 'web')->getJson(self::PATH)->assertOk()
+            ->assertJsonPath('data.*.status', ['EXPIRED', 'EXPIRED', 'EXPIRED']);
+    }
+
     public function test_token_without_required_ability_is_forbidden(): void
     {
         $user = User::factory()->create();

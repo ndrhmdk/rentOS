@@ -66,8 +66,9 @@ class PublicListingsController extends Controller
         ListingPresentation $presentation,
     ): JsonResponse {
         return DB::transaction(function () use ($criteria, $presentation, $cache): JsonResponse {
-            ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria);
-            $listings = $presentation->cardsFor($pageIds, $criteria);
+            $asOf = CarbonImmutable::now();
+            ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria, $asOf);
+            $listings = $presentation->cardsFor($pageIds, $criteria, asOf: $asOf);
 
             $meta = [
                 'current_page' => $criteria->page,

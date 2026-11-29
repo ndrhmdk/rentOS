@@ -16,7 +16,7 @@ import {
 } from "./discovery-ward-picker";
 import {
   clearPlace,
-  parseListingSearchParams,
+  readListingSearchParams,
   toListingSearchParams,
   type ListingSearchState,
 } from "./listing-search-params";
@@ -53,35 +53,19 @@ export function ListingFilters({
   onToggleFilters: () => void;
 }) {
   const router = useRouter();
-  let state: ListingSearchState;
-  try {
-    state = parseListingSearchParams(new URLSearchParams(query));
-  } catch {
-    state = {
-      ward: "",
-      street: "",
-      moveInDate: "",
-      minRent: "",
-      maxRent: "",
-      unitKind: "",
-      bedrooms: "",
-      bathrooms: "",
-      occupants: "",
-      amenities: [],
-      pets: "",
-      page: 1,
-    };
-  }
+  const { state } = readListingSearchParams(new URLSearchParams(query));
   const [panel, setPanel] = useState<BarPanel | null>(null);
   const [placeDraft, setPlaceDraft] = useState<{
     sourceWard: string;
     sourceStreet: string;
+    sourceLocation: string | undefined;
     ward: string;
     street: string;
   } | null>(null);
   const placeDraftMatchesQuery =
     placeDraft?.sourceWard === state.ward &&
-    placeDraft?.sourceStreet === state.street;
+    placeDraft.sourceStreet === state.street &&
+    placeDraft.sourceLocation === state.location;
   const wardDraft = placeDraftMatchesQuery
     ? placeDraft.ward
     : state.ward;
@@ -93,6 +77,7 @@ export function ListingFilters({
     setPlaceDraft({
       sourceWard: state.ward,
       sourceStreet: state.street,
+      sourceLocation: state.location,
       ward,
       street,
     });
@@ -107,8 +92,7 @@ export function ListingFilters({
   function submitPlaceSearch() {
     const ward = wardDraft.trim().replace(/\s+/g, " ");
     const street = streetDraft.trim().replace(/\s+/g, " ");
-    const current = parseListingSearchParams(new URLSearchParams(query));
-    visit({ ...current, ward, street, page: 1 });
+    visit({ ...state, ward, street });
   }
 
   function togglePanel(next: BarPanel) {
@@ -180,7 +164,7 @@ export function ListingFilters({
           >
             <SearchIcon className="size-5" />
           </button>
-          {streetDraft || wardDraft || state.street || state.ward ? (
+          {streetDraft || wardDraft || state.street || state.ward || state.location ? (
             <button
               type="button"
               aria-label="Xóa địa điểm"
