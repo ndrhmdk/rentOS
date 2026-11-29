@@ -1,14 +1,13 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LoadingScreen } from "@/components/loading-screen";
 import { DiscoverySidebar } from "./discovery-sidebar";
 import { ListingCardView } from "./listing-card";
 import { ListingFilters } from "./listing-filters";
 import {
-  ListingSearchValidationError,
-  parseListingSearchParams,
+  readListingSearchParams,
   toListingSearchParams,
 } from "./listing-search-params";
 import {
@@ -17,21 +16,6 @@ import {
   type AmenityCatalogItem,
   type ListingSearchResponse,
 } from "./listings-api";
-import type { ListingSearchState } from "./listing-search-params";
-
-const emptySearch: ListingSearchState = {
-  location: "",
-  moveInDate: "",
-  minRent: "",
-  maxRent: "",
-  unitKind: "",
-  bedrooms: "",
-  bathrooms: "",
-  occupants: "",
-  amenities: [],
-  pets: "",
-  page: 1,
-};
 
 export function paginationItems(
   current: number,
@@ -62,24 +46,6 @@ export function paginationItems(
     items.push(item);
   });
   return items;
-}
-
-function parseSearchState(query: string): {
-  state: ListingSearchState;
-  error: string | null;
-} {
-  try {
-    return {
-      state: parseListingSearchParams(new URLSearchParams(query)),
-      error: null,
-    };
-  } catch (error) {
-    const message =
-      error instanceof ListingSearchValidationError
-        ? error.message
-        : "Bộ lọc tìm kiếm không hợp lệ.";
-    return { state: emptySearch, error: message };
-  }
 }
 
 function Pagination({
@@ -174,9 +140,11 @@ export function ListingsBrowser() {
   } | null>(null);
   const [amenities, setAmenities] = useState<AmenityCatalogItem[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const parsed = parseSearchState(query);
-  const state = parsed.state;
-  const status = parsed.error
+  const { state, error: filterError } = useMemo(
+    () => readListingSearchParams(new URLSearchParams(query)),
+    [query],
+  );
+  const status = filterError
     ? "error"
     : result?.query === query
       ? result.status
@@ -202,14 +170,9 @@ export function ListingsBrowser() {
   }, []);
 
   useEffect(() => {
-    if (parsed.error) return;
+    if (filterError) return;
     const controller = new AbortController();
-    fetchListings(
-      toListingSearchParams(
-        parseListingSearchParams(new URLSearchParams(query)),
-      ),
-      controller.signal,
-    )
+    fetchListings(toListingSearchParams(state), controller.signal)
       .then((body) => {
         if (controller.signal.aborted) return;
         setResult({ query, status: "ready", body });
@@ -220,13 +183,15 @@ export function ListingsBrowser() {
         setResult({ query, status: "error", body: null });
       });
     return () => controller.abort();
-  }, [query, attempt, parsed.error]);
+  }, [query, attempt, filterError, state]);
 
   const body = result?.body;
+  const placeLabel =
+    state.location ?? [state.street, state.ward].filter(Boolean).join(", ");
   const heading =
     body?.meta.result_label ??
-    (state.location
-      ? `${body?.meta.total ?? 0} tin đăng tại ${state.location}`
+    (placeLabel
+      ? `${body?.meta.total ?? 0} tin đăng tại ${placeLabel}`
       : `${body?.meta.total ?? 0} tin đăng`);
 
   return (
@@ -242,8 +207,8 @@ export function ListingsBrowser() {
           />
           <div>
             <h1 className="text-[28px] font-semibold tracking-[-0.4px] text-[#091216]">
-              {state.location
-                ? `Nhà cho thuê tại ${state.location}`
+              {placeLabel
+                ? `Nhà cho thuê tại ${placeLabel}`
                 : "Nhà cho thuê"}
             </h1>
             <p className="text-sm text-[#5b6676]">
@@ -262,8 +227,19 @@ export function ListingsBrowser() {
           <div className="grid content-start gap-4">
             {status === "error" ? (
               <div role="alert" className="grid gap-3">
-                <p>{parsed.error ?? "Không tải được danh sách. Thử lại."}</p>
-                {parsed.error ? null : (
+                <p>{filterError ?? "Không tải được danh sách. Thử lại."}</p>
+                {filterError ? (
+                  <button
+                    type="button"
+                    className="min-h-11 w-fit rounded-xl border px-4"
+                    onClick={() => {
+                      const text = toListingSearchParams({ ...state, page: 1 }).toString();
+                      router.replace(text ? `/listings?${text}` : "/listings");
+                    }}
+                  >
+                    Xóa ngày nhận phòng
+                  </button>
+                ) : (
                   <button
                     type="button"
                     className="min-h-11 w-fit rounded-xl border px-4"

@@ -37,15 +37,16 @@ final class EligibleUnitQuery
     /**
      * @return array{ids: list<string>, total: int}
      */
-    public static function matchingListingPage(ListingSearchCriteria $criteria): array
+    public static function matchingListingPage(ListingSearchCriteria $criteria, ?CarbonImmutable $asOf = null): array
     {
+        $asOf ??= CarbonImmutable::now();
         self::useWordSimilarityThreshold();
 
         $total = (int) DB::query()
-            ->fromSub(self::matchingListingIdBaseQuery($criteria)->toBase(), 'matched_listings')
+            ->fromSub(self::matchingListingIdBaseQuery($criteria, $asOf)->toBase(), 'matched_listings')
             ->count();
 
-        $ids = self::matchingListingIdPageQuery($criteria)
+        $ids = self::matchingListingIdPageQuery($criteria, $asOf)
             ->offset(($criteria->page - 1) * $criteria->perPage)
             ->limit($criteria->perPage)
             ->pluck('listing_id')
@@ -60,10 +61,10 @@ final class EligibleUnitQuery
      *
      * @return Builder<Unit>
      */
-    private static function matchingListingIdBaseQuery(ListingSearchCriteria $criteria): Builder
+    private static function matchingListingIdBaseQuery(ListingSearchCriteria $criteria, CarbonImmutable $asOf): Builder
     {
         $query = Unit::query()->select('discovery_listings.id as listing_id');
-        self::constrain($query, $criteria, true);
+        self::constrain($query, $criteria, true, $asOf);
         $query->groupBy('discovery_listings.id');
 
         return $query;
@@ -74,13 +75,23 @@ final class EligibleUnitQuery
      *
      * @return Builder<Unit>
      */
-    private static function matchingListingIdPageQuery(ListingSearchCriteria $criteria): Builder
+    private static function matchingListingIdPageQuery(ListingSearchCriteria $criteria, CarbonImmutable $asOf): Builder
     {
-        $query = self::matchingListingIdBaseQuery($criteria);
+        $query = self::matchingListingIdBaseQuery($criteria, $asOf);
 
-        if ($criteria->location !== null) {
+        if ($criteria->street !== null) {
+            $needle = $criteria->street->value();
+            $query->selectRaw(
+                'MAX('.self::streetRelevanceExpression().') as relevance',
+                [$needle],
+            );
+            $query->orderByDesc('relevance')->orderBy('discovery_listings.id');
+        } elseif ($criteria->location !== null) {
             $needle = $criteria->location->value();
-            $query->selectRaw('MAX('.self::relevanceExpression().') as relevance', [$needle, $needle, $needle]);
+            $query->selectRaw(
+                'MAX('.self::relevanceExpression().') as relevance',
+                [$needle, $needle, $needle],
+            );
             $query->orderByDesc('relevance')->orderBy('discovery_listings.id');
         } else {
             $query->selectRaw('MAX(discovery_listings.created_at) as published_at');
@@ -95,8 +106,12 @@ final class EligibleUnitQuery
      *
      * @param  Builder<TModel>|QueryBuilder  $unitQuery
      */
-    public static function constrain(Builder|QueryBuilder $unitQuery, ListingSearchCriteria $criteria, bool $requireFree): void
-    {
+    public static function constrain(
+        Builder|QueryBuilder $unitQuery,
+        ListingSearchCriteria $criteria,
+        bool $requireFree,
+        ?CarbonImmutable $asOf = null,
+    ): void {
         $unitQuery
             ->join('properties as discovery_properties', 'discovery_properties.id', '=', 'units.property_id')
             ->join('listings as discovery_listings', 'discovery_listings.property_id', '=', 'discovery_properties.id')
@@ -119,16 +134,28 @@ final class EligibleUnitQuery
             ->whereNotNull('units.max_occupants');
         MarketedUnitPhotoQuery::whereHasSelectedPhoto($unitQuery);
 
+        if ($criteria->ward !== null) {
+            $unitQuery->whereRaw(
+                self::folded('discovery_properties.ward').' = '.self::folded('?'),
+                [$criteria->ward->value()],
+            );
+        }
+
+        if ($criteria->street !== null) {
+            $unitQuery->whereRaw(
+                self::folded('?').' <% '.self::folded('discovery_properties.address_line'),
+                [$criteria->street->value()],
+            );
+        }
+
         if ($criteria->location !== null) {
             $needle = $criteria->location->value();
-            $unitQuery->where(function (Builder|QueryBuilder $match) use ($needle): void {
-                foreach (['address_line', 'ward', 'city'] as $column) {
-                    $match->orWhereRaw(
-                        self::folded('?').' <% '.self::folded('discovery_properties.'.$column),
-                        [$needle],
-                    );
-                }
-            });
+            $unitQuery->whereRaw(
+                '('.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.address_line, '')")
+                .' OR '.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.ward, '')")
+                .' OR '.self::folded('?').' <% '.self::folded("COALESCE(discovery_properties.city, '')").')',
+                [$needle, $needle, $needle],
+            );
         }
 
         if ($criteria->minRent !== null) {
@@ -177,18 +204,17 @@ final class EligibleUnitQuery
         }
 
         if ($requireFree) {
-            $availabilityStart = $criteria->moveInDate ?? CarbonImmutable::today()->toDateString();
-            $unitQuery->whereRaw(
-                "NOT EXISTS (
-                    SELECT 1
-                    FROM tenancies blocking
-                    WHERE blocking.unit_id = units.id
-                      AND blocking.status IN ('PENDING_CONFIRMATION', 'CONFIRMED', 'ACTIVE')
-                      AND daterange(blocking.blocked_start_date, blocking.blocked_end_date + 1, '[)')
-                          && daterange(?::date, (?::date + make_interval(months => units.minimum_rental_months))::date, '[)')
-                )",
-                [$availabilityStart, $availabilityStart],
-            );
+            $asOf ??= CarbonImmutable::now();
+            $availabilityStart = $criteria->moveInDate ?? $asOf->toDateString();
+            $blocking = UnitAvailability::blockingTenancies($asOf)
+                ->selectRaw('1')
+                ->whereColumn('tenancies.unit_id', 'units.id')
+                ->whereRaw(
+                    "daterange(blocked_start_date, blocked_end_date + 1, '[)')
+                        && daterange(?::date, (?::date + make_interval(months => units.minimum_rental_months))::date, '[)')",
+                    [$availabilityStart, $availabilityStart],
+                );
+            $unitQuery->whereNotExists($blocking);
         }
     }
 
@@ -199,21 +225,35 @@ final class EligibleUnitQuery
      */
     private static function order(Builder|QueryBuilder $unitQuery, ListingSearchCriteria $criteria): void
     {
-        if ($criteria->location === null) {
-            $unitQuery->orderByDesc('discovery_listings.created_at')->orderBy('discovery_listings.id');
+        if ($criteria->street !== null) {
+            $needle = $criteria->street->value();
+            $unitQuery->orderByRaw(self::streetRelevanceExpression().' DESC', [$needle])
+                ->orderBy('discovery_listings.id');
 
             return;
         }
 
-        $needle = $criteria->location->value();
-        $unitQuery->orderByRaw(self::relevanceExpression().' DESC', [$needle, $needle, $needle])
-            ->orderBy('discovery_listings.id');
+        if ($criteria->location !== null) {
+            $needle = $criteria->location->value();
+            $unitQuery->orderByRaw(self::relevanceExpression().' DESC', [$needle, $needle, $needle])
+                ->orderBy('discovery_listings.id');
+
+            return;
+        }
+
+        $unitQuery->orderByDesc('discovery_listings.created_at')->orderBy('discovery_listings.id');
     }
 
+    public static function streetRelevanceExpression(): string
+    {
+        return 'word_similarity('.self::folded('?').', '.self::folded("COALESCE(discovery_properties.address_line, '')").')';
+    }
+
+    /** @deprecated Prefer streetRelevanceExpression() */
     public static function relevanceExpression(): string
     {
         return 'GREATEST(
-            word_similarity('.self::folded('?').', '.self::folded("COALESCE(discovery_properties.address_line, '')").'),
+            '.self::streetRelevanceExpression().',
             word_similarity('.self::folded('?').', '.self::folded("COALESCE(discovery_properties.ward, '')").'),
             word_similarity('.self::folded('?').', '.self::folded("COALESCE(discovery_properties.city, '')").')
         )';

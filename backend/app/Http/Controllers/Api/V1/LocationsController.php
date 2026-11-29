@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Cache\Repository as CacheRepository;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 class LocationsController extends Controller
 {
@@ -41,24 +41,30 @@ class LocationsController extends Controller
         string $path,
         array $query,
     ): JsonResponse {
-        $data = $cache->remember("tinhthanhpho.{$cacheKey}", now()->addDay(), function () use ($path, $query): ?array {
-            try {
+        $key = "tinhthanhpho.{$cacheKey}";
+
+        try {
+            $data = $cache->flexible($key, [now()->addDay(), now()->addDays(7)], function () use ($path, $query): array {
                 $response = Http::acceptJson()
                     ->baseUrl((string) config('services.tinhthanhpho.url'))
                     ->timeout(5)
                     ->get($path, $query);
-            } catch (ConnectionException) {
-                return null;
-            }
 
-            $payload = $response->json();
+                $payload = $response->json();
 
-            if (! $response->successful() || ! is_array($payload) || ($payload['success'] ?? false) !== true) {
-                return null;
-            }
+                if (! $response->successful() || ! is_array($payload) || ($payload['success'] ?? false) !== true) {
+                    throw new \RuntimeException('Location service returned an invalid response.');
+                }
 
-            return $payload;
-        });
+                return $payload;
+            }, ['seconds' => 15]);
+        } catch (Throwable) {
+            // A failed refresh must not overwrite the last good stale value (including legacy pre-flexible entries).
+            $fallback = $cache->get($key);
+            $data = is_array($fallback) && ($fallback['success'] ?? false) === true
+                ? $fallback
+                : null;
+        }
 
         if (! is_array($data)) {
             return response()->json([

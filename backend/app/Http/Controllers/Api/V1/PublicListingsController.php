@@ -17,7 +17,9 @@ use Carbon\CarbonImmutable;
 use Dedoc\Scramble\Attributes\Header;
 use Dedoc\Scramble\Attributes\HeaderParameter;
 use Dedoc\Scramble\Attributes\Response;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class PublicListingsController extends Controller
@@ -34,29 +36,39 @@ class PublicListingsController extends Controller
     ): JsonResponse {
         $criteria = $this->criteria($request);
 
-        $cached = $cache->getSearch($criteria);
-        if ($cached !== null) {
-            $cachedIds = $cached['listing_ids'] ?? [];
-            if ($cachedIds === []) {
-                return response()->json([
-                    'data' => $cached['data'],
-                    'meta' => $cached['meta'],
-                ])->header('X-Cache', 'HIT');
-            }
-
-            // Fresh visibility gate: ensure all cached listings remain publicly visible
-            $visibleCount = Listing::query()->publiclyVisible()->whereIn('id', $cachedIds)->count();
-            if ($visibleCount === count($cachedIds)) {
-                return response()->json([
-                    'data' => $cached['data'],
-                    'meta' => $cached['meta'],
-                ])->header('X-Cache', 'HIT');
-            }
+        $hit = $this->cachedSearchResponse($cache, $criteria);
+        if ($hit !== null) {
+            return $hit;
         }
 
+        $lock = Cache::lock($cache->searchKey($criteria).':building', 30);
+        try {
+            return $lock->block(2, function () use ($cache, $criteria, $presentation): JsonResponse {
+                $hit = $this->cachedSearchResponse($cache, $criteria);
+
+                return $hit ?? $this->buildSearchResponse($cache, $criteria, $presentation);
+            });
+        } catch (LockTimeoutException) {
+            $hit = $this->cachedSearchResponse($cache, $criteria);
+            if ($hit !== null) {
+                return $hit;
+            }
+
+            return response()->json([
+                'message' => 'Hệ thống đang xử lý tìm kiếm, vui lòng thử lại sau giây lát.',
+            ], 503)->header('Retry-After', '2');
+        }
+    }
+
+    private function buildSearchResponse(
+        ListingCacheService $cache,
+        ListingSearchCriteria $criteria,
+        ListingPresentation $presentation,
+    ): JsonResponse {
         return DB::transaction(function () use ($criteria, $presentation, $cache): JsonResponse {
-            ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria);
-            $listings = $presentation->cardsFor($pageIds, $criteria);
+            $asOf = CarbonImmutable::now();
+            ['ids' => $pageIds, 'total' => $total] = EligibleUnitQuery::matchingListingPage($criteria, $asOf);
+            $listings = $presentation->cardsFor($pageIds, $criteria, asOf: $asOf);
 
             $meta = [
                 'current_page' => $criteria->page,
@@ -82,6 +94,32 @@ class PublicListingsController extends Controller
                 'meta' => $meta,
             ])->header('X-Cache', 'MISS');
         });
+    }
+
+    private function cachedSearchResponse(ListingCacheService $cache, ListingSearchCriteria $criteria): ?JsonResponse
+    {
+        $cached = $cache->getSearch($criteria);
+        if ($cached === null) {
+            return null;
+        }
+
+        $cachedIds = $cached['listing_ids'] ?? [];
+        if ($cachedIds === []) {
+            return response()->json([
+                'data' => $cached['data'],
+                'meta' => $cached['meta'],
+            ])->header('X-Cache', 'HIT');
+        }
+
+        $visibleCount = Listing::query()->publiclyVisible()->whereIn('id', $cachedIds)->count();
+        if ($visibleCount !== count($cachedIds)) {
+            return null;
+        }
+
+        return response()->json([
+            'data' => $cached['data'],
+            'meta' => $cached['meta'],
+        ])->header('X-Cache', 'HIT');
     }
 
     #[HeaderParameter('If-None-Match', 'ETag from a previous response; a match returns 304 with no body.', required: false)]
@@ -131,8 +169,15 @@ class PublicListingsController extends Controller
         /** @var list<string> $amenities */
         $amenities = array_values($request->input('amenities', []));
 
+        $ward = LocationQuery::fromInput($request->input('ward'));
+        $street = LocationQuery::fromInput($request->input('street'));
+        $location = ($ward === null && $street === null)
+            ? LocationQuery::fromInput($request->input('location'))
+            : null;
+
         return new ListingSearchCriteria(
-            location: LocationQuery::fromInput($request->input('location')),
+            ward: $ward,
+            street: $street,
             moveInDate: $request->input('move_in_date'),
             minRent: $request->filled('min_rent') ? $request->integer('min_rent') : null,
             maxRent: $request->filled('max_rent') ? $request->integer('max_rent') : null,
@@ -144,6 +189,7 @@ class PublicListingsController extends Controller
             pets: $request->input('pets'),
             page: $request->integer('page', 1),
             perPage: $request->integer('per_page', 12),
+            location: $location,
         );
     }
 }

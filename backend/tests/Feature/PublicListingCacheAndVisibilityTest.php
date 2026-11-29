@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Actions\OwnerProperties\PropertyWriteService;
 use App\Actions\Reports\SuspendListingAction;
+use App\Domain\Discovery\ListingSearchCriteria;
 use App\Models\Listing;
 use App\Models\Property;
 use App\Models\User;
@@ -23,6 +24,49 @@ class PublicListingCacheAndVisibilityTest extends TestCase
     {
         parent::setUp();
         Cache::flush();
+    }
+
+    public function test_search_miss_fills_cache_and_serves_hit_on_repeat(): void
+    {
+        PublicListingFixture::published();
+
+        $miss = $this->getJson('/api/v1/listings?per_page=4');
+        $miss->assertOk()->assertHeader('X-Cache', 'MISS');
+
+        $hit = $this->getJson('/api/v1/listings?per_page=4');
+        $hit->assertOk()->assertHeader('X-Cache', 'HIT');
+        $this->assertSame($miss->json('data'), $hit->json('data'));
+    }
+
+    public function test_search_returns_503_after_an_existing_lock_times_out_when_cache_is_empty(): void
+    {
+        PublicListingFixture::published();
+
+        $criteria = new ListingSearchCriteria(
+            ward: null,
+            street: null,
+            moveInDate: null,
+            minRent: null,
+            maxRent: null,
+            unitKind: null,
+            bedrooms: null,
+            bathrooms: null,
+            occupants: null,
+            amenityKeys: [],
+            pets: null,
+            page: 1,
+            perPage: 4,
+        );
+        $lock = Cache::lock(app(ListingCacheService::class)->searchKey($criteria).':building', 30);
+        $this->assertTrue($lock->get());
+
+        try {
+            $this->getJson('/api/v1/listings?per_page=4')
+                ->assertStatus(503)
+                ->assertHeader('Retry-After', '2');
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

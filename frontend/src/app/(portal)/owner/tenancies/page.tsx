@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Pagination } from "@/components/pagination";
 import { ApiError } from "@/lib/http/client";
 import { type ParticipantTenancySummary } from "@/lib/tenancies/types";
 import { getOwnerTenancies } from "@/lib/tenancies/api";
@@ -122,6 +123,9 @@ export default function OwnerTenanciesPage() {
   const router = useRouter();
   const [tenancies, setTenancies] = useState<ParticipantTenancySummary[]>([]);
   const [tab, setTab] = useState<TabId>("all");
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [tabCounts, setTabCounts] = useState<Record<string, number> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -134,8 +138,12 @@ export default function OwnerTenanciesPage() {
       setError("");
 
       try {
-        const result = await getOwnerTenancies();
-        if (active) setTenancies(result);
+        const result = await getOwnerTenancies({ page, perPage: 20, tab });
+        if (active) {
+          setTenancies(result.data);
+          setLastPage(result.meta?.last_page ?? 1);
+          setTabCounts(result.meta?.counts ?? null);
+        }
       } catch (caught) {
         if (!active) return;
 
@@ -159,7 +167,7 @@ export default function OwnerTenanciesPage() {
     return () => {
       active = false;
     };
-  }, [retry, router]);
+  }, [page, retry, router, tab]);
 
   const visible = tenancies.filter((item) => matchesTab(item, tab));
 
@@ -179,16 +187,19 @@ export default function OwnerTenanciesPage() {
         className="flex flex-wrap gap-2 border-b border-slate-200"
       >
         {tabs.map((item) => {
-          const count = tenancies.filter((tenancy) =>
-            matchesTab(tenancy, item.id),
-          ).length;
+          const count =
+            tabCounts?.[item.id] ??
+            tenancies.filter((tenancy) => matchesTab(tenancy, item.id)).length;
           const selected = tab === item.id;
 
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setTab(item.id);
+                setPage(1);
+              }}
               aria-current={selected ? "page" : undefined}
               className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold ${
                 selected
@@ -332,6 +343,15 @@ export default function OwnerTenanciesPage() {
               </tbody>
             </table>
           </div>
+          {lastPage > 1 && (
+            <div className="flex justify-center border-t border-slate-100 px-4 py-4">
+              <Pagination
+                current={page}
+                lastPage={lastPage}
+                onSelect={setPage}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

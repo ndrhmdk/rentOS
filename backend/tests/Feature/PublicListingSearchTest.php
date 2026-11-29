@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\PublicListingFixture;
 use Tests\TestCase;
 
@@ -96,7 +98,52 @@ class PublicListingSearchTest extends TestCase
             ->assertJsonPath('data.0.available_unit_count', 1);
     }
 
-    public function test_location_ranks_accent_insensitive_matches_and_ignores_district_only_text(): void
+    public function test_expired_hold_is_ignored_in_search_cards_and_listing_details(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-01T02:00:00Z'));
+        $listing = PublicListingFixture::published();
+        PublicListingFixture::blockUnit($listing->unitIds[0], '2026-11-01', '2027-05-01');
+        DB::table('tenancies')->where('unit_id', $listing->unitIds[0])->update([
+            'confirmation_expires_at' => '2026-11-01T03:00:00Z',
+        ]);
+
+        $this->getJson('/api/v1/listings?move_in_date=2026-11-02')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/listings/'.$listing->listingId)->assertOk()
+            ->assertJsonPath('data.available_unit_count', 0);
+
+        $this->travelTo(Carbon::parse('2026-11-01T03:00:00Z'));
+        Cache::flush();
+
+        $this->getJson('/api/v1/listings?move_in_date=2026-11-02')->assertOk()
+            ->assertJsonPath('data.0.id', $listing->listingId)
+            ->assertJsonPath('data.0.available_unit_count', 1);
+        $this->getJson('/api/v1/listings/'.$listing->listingId)->assertOk()
+            ->assertJsonPath('data.available_unit_count', 1);
+    }
+
+    public function test_default_search_and_explicit_today_cache_separate_responses(): void
+    {
+        PublicListingFixture::published();
+        $default = '/api/v1/listings';
+        $today = '/api/v1/listings?move_in_date=2026-11-01';
+
+        $this->getJson($default)->assertOk()->assertHeader('X-Cache', 'MISS')
+            ->assertJsonMissingPath('meta.result_label');
+        $this->getJson($today)->assertOk()->assertHeader('X-Cache', 'MISS')
+            ->assertJsonPath('meta.result_label', '1 tin đăng còn trống từ 01/11/2026');
+        $this->getJson($default)->assertOk()->assertHeader('X-Cache', 'HIT')
+            ->assertJsonMissingPath('meta.result_label');
+        $this->getJson($today)->assertOk()->assertHeader('X-Cache', 'HIT')
+            ->assertJsonPath('meta.result_label', '1 tin đăng còn trống từ 01/11/2026');
+
+        Cache::flush();
+
+        $this->getJson($today)->assertOk()->assertHeader('X-Cache', 'MISS');
+        $this->getJson($default)->assertOk()->assertHeader('X-Cache', 'MISS')
+            ->assertJsonMissingPath('meta.result_label');
+    }
+
+    public function test_ward_matches_exactly_and_street_matches_address_line_only(): void
     {
         $exact = PublicListingFixture::published([
             'ward' => 'Hải Châu',
@@ -104,7 +151,7 @@ class PublicListingSearchTest extends TestCase
             'city' => 'Đà Nẵng',
             'district' => 'Quận cũ',
         ]);
-        $loose = PublicListingFixture::published([
+        PublicListingFixture::published([
             'ward' => 'Sơn Trà',
             'address_line' => '12 Hai Chauu',
             'city' => 'Đà Nẵng',
@@ -117,19 +164,26 @@ class PublicListingSearchTest extends TestCase
             'district' => 'Hải Châu',
         ]);
 
-        $ranked = $this->getJson('/api/v1/listings?location=hai%20chau');
-
-        $ranked->assertOk();
-        $this->assertSame(
-            [$exact->listingId, $loose->listingId],
-            collect($ranked->json('data'))->pluck('id')->all(),
-        );
+        $this->getJson('/api/v1/listings?ward=hai%20chau')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $exact->listingId);
 
         $this->getJson('/api/v1/listings?location='.urlencode('Hải Châu'))
             ->assertOk()
-            ->assertJsonCount(2, 'data');
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $exact->listingId);
 
-        $this->getJson('/api/v1/listings?location=zzzzqqqq')
+        $this->getJson('/api/v1/listings?location='.urlencode('Đà Nẵng'))
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
+
+        $this->getJson('/api/v1/listings?street='.urlencode('Trần Phú'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $exact->listingId);
+
+        $this->getJson('/api/v1/listings?ward=zzzzqqqq')
             ->assertOk()
             ->assertJsonPath('data', []);
     }

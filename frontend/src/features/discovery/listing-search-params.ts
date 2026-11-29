@@ -6,7 +6,9 @@ export class ListingSearchValidationError extends Error {
 }
 
 export type ListingSearchState = {
-  location: string;
+  ward: string;
+  street: string;
+  location?: string;
   moveInDate: string;
   minRent: string;
   maxRent: string;
@@ -50,19 +52,26 @@ export function displayDateToIso(value: string): string | null {
   return isIsoDate(iso) ? iso : null;
 }
 
-export function parseListingSearchParams(
+function cleanText(value: string | null): string {
+  return (value ?? "").trim().replace(/\s+/g, " ");
+}
+
+export function readListingSearchParams(
   params: URLSearchParams,
-): ListingSearchState {
-  const moveInDate = params.get("move_in_date") ?? "";
-  if (moveInDate !== "" && !isIsoDate(moveInDate)) {
-    throw new ListingSearchValidationError("Ngày nhận phòng không hợp lệ.");
-  }
+): { state: ListingSearchState; error: string | null } {
+  const requestedDate = params.get("move_in_date") ?? "";
+  const invalidDate = requestedDate !== "" && !isIsoDate(requestedDate);
 
   const page = Number(params.get("page") ?? "1");
+  const ward = cleanText(params.get("ward"));
+  const street = cleanText(params.get("street"));
+  const location =
+    ward === "" && street === "" ? cleanText(params.get("location")) : "";
 
-  return {
-    location: (params.get("location") ?? "").trim().replace(/\s+/g, " "),
-    moveInDate,
+  const state: ListingSearchState = {
+    ward,
+    street,
+    moveInDate: invalidDate ? "" : requestedDate,
     minRent: params.get("min_rent") ?? "",
     maxRent: params.get("max_rent") ?? "",
     unitKind: params.get("unit_kind") ?? "",
@@ -76,14 +85,32 @@ export function parseListingSearchParams(
     pets: params.get("pets") ?? "",
     page: Number.isInteger(page) && page > 0 ? page : 1,
   };
+
+  if (location !== "") {
+    state.location = location;
+  }
+
+  return { state, error: invalidDate ? "Ngày nhận phòng không hợp lệ." : null };
+}
+
+export function parseListingSearchParams(params: URLSearchParams): ListingSearchState {
+  const { state, error } = readListingSearchParams(params);
+  if (error !== null) throw new ListingSearchValidationError(error);
+  return state;
 }
 
 export function toListingSearchParams(
   state: ListingSearchState,
 ): URLSearchParams {
   const params = new URLSearchParams();
-  const location = state.location.trim().replace(/\s+/g, " ");
-  if (location !== "") params.set("location", location);
+  const ward = state.ward.trim().replace(/\s+/g, " ");
+  const street = state.street.trim().replace(/\s+/g, " ");
+  const location = (state.location ?? "").trim().replace(/\s+/g, " ");
+  if (ward !== "") params.set("ward", ward);
+  if (street !== "") params.set("street", street);
+  if (ward === "" && street === "" && location !== "") {
+    params.set("location", location);
+  }
   if (state.moveInDate !== "") params.set("move_in_date", state.moveInDate);
   if (state.minRent !== "") params.set("min_rent", state.minRent);
   if (state.maxRent !== "") params.set("max_rent", state.maxRent);
@@ -97,9 +124,16 @@ export function toListingSearchParams(
   return params;
 }
 
-export function clearLocation(params: URLSearchParams): URLSearchParams {
+export function clearPlace(params: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(params);
+  next.delete("ward");
+  next.delete("street");
   next.delete("location");
   next.set("page", "1");
   return next;
+}
+
+/** @deprecated Prefer clearPlace */
+export function clearLocation(params: URLSearchParams): URLSearchParams {
+  return clearPlace(params);
 }

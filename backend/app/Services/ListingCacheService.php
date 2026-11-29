@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Domain\Discovery\ListingSearchCriteria;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -32,8 +33,11 @@ class ListingCacheService
         sort($amenities);
 
         $payload = [
+            'ward' => $criteria->ward?->value(),
+            'street' => $criteria->street?->value(),
             'location' => $criteria->location?->value(),
             'move_in_date' => $criteria->moveInDate,
+            'availability_day' => CarbonImmutable::today()->toDateString(),
             'min_rent' => $criteria->minRent,
             'max_rent' => $criteria->maxRent,
             'unit_kind' => $criteria->unitKind,
