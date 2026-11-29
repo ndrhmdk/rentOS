@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Domain\Discovery\ListingSearchCriteria;
 use App\Services\ListingCacheService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
@@ -141,5 +142,33 @@ class ListingCacheServiceTest extends TestCase
 
         $this->assertNull($this->service->getDetail($listingId));
         $this->assertSame(2, $this->service->getSearchVersion());
+    }
+
+    public function test_omitted_move_in_date_keys_change_across_midnight(): void
+    {
+        $criteria = new ListingSearchCriteria(
+            ward: null,
+            street: null,
+            moveInDate: null,
+            minRent: null,
+            maxRent: null,
+            unitKind: null,
+            bedrooms: null,
+            bathrooms: null,
+            occupants: null,
+            amenityKeys: [],
+            pets: null,
+            page: 1,
+            perPage: 12,
+        );
+
+        CarbonImmutable::setTestNow('2026-11-28 23:55:00');
+        $beforeMidnight = $this->service->searchKey($criteria);
+
+        CarbonImmutable::setTestNow('2026-11-29 00:05:00');
+        $afterMidnight = $this->service->searchKey($criteria);
+        CarbonImmutable::setTestNow();
+
+        $this->assertNotSame($beforeMidnight, $afterMidnight);
     }
 }

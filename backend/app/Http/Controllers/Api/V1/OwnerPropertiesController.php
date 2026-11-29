@@ -69,6 +69,12 @@ class OwnerPropertiesController extends Controller
             ->orderByDesc('created_at')
             ->with([
                 'units' => fn ($query) => $query->whereNull('archived_at'),
+                'units.tenancies' => fn ($query) => $query->whereIn('status', [
+                    'ACTIVE',
+                    'PENDING_CONFIRMATION',
+                    'AWAITING_REVISION',
+                    'CONFIRMED',
+                ]),
                 'units.tenancies.tenant',
                 'currentListing',
             ])
@@ -87,6 +93,12 @@ class OwnerPropertiesController extends Controller
 
         $property->load([
             'units' => fn ($query) => $query->whereNull('archived_at')->orderBy('label'),
+            'units.tenancies' => fn ($query) => $query->whereIn('status', [
+                'ACTIVE',
+                'PENDING_CONFIRMATION',
+                'AWAITING_REVISION',
+                'CONFIRMED',
+            ]),
             'units.tenancies.tenant',
         ]);
 

@@ -183,16 +183,25 @@ final class EligibleUnitQuery
 
         if ($requireFree) {
             $availabilityStart = $criteria->moveInDate ?? CarbonImmutable::today()->toDateString();
+            $nowUtc = CarbonImmutable::now()->utc()->toDateTimeString();
             $unitQuery->whereRaw(
                 "NOT EXISTS (
                     SELECT 1
                     FROM tenancies blocking
                     WHERE blocking.unit_id = units.id
-                      AND blocking.status IN ('PENDING_CONFIRMATION', 'CONFIRMED', 'ACTIVE')
+                      AND (
+                        blocking.status IN ('CONFIRMED', 'ACTIVE', 'AWAITING_REVISION')
+                        OR (
+                          blocking.status = 'PENDING_CONFIRMATION'
+                          AND (blocking.confirmation_expires_at IS NULL OR blocking.confirmation_expires_at > ?)
+                        )
+                      )
+                      AND blocking.blocked_start_date IS NOT NULL
+                      AND blocking.blocked_end_date IS NOT NULL
                       AND daterange(blocking.blocked_start_date, blocking.blocked_end_date + 1, '[)')
                           && daterange(?::date, (?::date + make_interval(months => units.minimum_rental_months))::date, '[)')
                 )",
-                [$availabilityStart, $availabilityStart],
+                [$nowUtc, $availabilityStart, $availabilityStart],
             );
         }
     }

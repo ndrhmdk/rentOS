@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Pagination } from "@/components/pagination";
 import { ApiError } from "@/lib/http/client";
 import { type TenantTenancy } from "@/lib/tenancies/types";
 import { getTenantTenancies } from "@/lib/tenancies/api";
@@ -61,6 +62,8 @@ function formatMoney(value: string | number | null): string {
 export default function TenantContractsPage() {
   const router = useRouter();
   const [tenancies, setTenancies] = useState<TenantTenancy[]>([]);
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -70,8 +73,11 @@ export default function TenantContractsPage() {
 
     async function load(): Promise<void> {
       try {
-        const result = await getTenantTenancies({ page: 1, perPage: 20 });
-        if (active) setTenancies(result.data);
+        const result = await getTenantTenancies({ page, perPage: 20 });
+        if (active) {
+          setTenancies(result.data);
+          setLastPage(result.meta?.last_page ?? 1);
+        }
       } catch (caught) {
         if (!active) return;
 
@@ -95,7 +101,7 @@ export default function TenantContractsPage() {
     return () => {
       active = false;
     };
-  }, [retry, router]);
+  }, [page, retry, router]);
 
   return (
     <section className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6">
@@ -256,6 +262,15 @@ export default function TenantContractsPage() {
               </tbody>
             </table>
           </div>
+          {lastPage > 1 && (
+            <div className="flex justify-center border-t border-slate-100 px-5 py-4">
+              <Pagination
+                current={page}
+                lastPage={lastPage}
+                onSelect={setPage}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

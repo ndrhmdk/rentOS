@@ -255,7 +255,7 @@ final class OwnerPropertyFilters
             })
             ->where(function (Builder $open) use ($now): void {
                 $open->whereNull('confirmation_expires_at')
-                    ->orWhere('confirmation_expires_at', '>', $now);
+                    ->orWhere('confirmation_expires_at', '>', $now->utc());
             });
     }
 

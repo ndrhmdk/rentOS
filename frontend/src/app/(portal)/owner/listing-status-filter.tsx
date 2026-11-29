@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { OwnerListingStatusFilter } from "@/lib/owner/types";
 
 export const listingStatusChoices: Array<
@@ -24,6 +24,15 @@ export function ListingStatusFilter({
   onChange: (next: OwnerListingStatusFilter[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
   const selected = listingStatusChoices.filter(([key]) =>
     value.includes(key),
   );
@@ -46,7 +55,7 @@ export function ListingStatusFilter({
       <button
         type="button"
         aria-expanded={open}
-        aria-haspopup="listbox"
+        aria-haspopup="true"
         onClick={() => setOpen((current) => !current)}
         className={[
           "h-10 w-56 truncate rounded-xl border",
@@ -65,8 +74,8 @@ export function ListingStatusFilter({
             onClick={() => setOpen(false)}
           />
           <div
-            role="listbox"
-            aria-multiselectable="true"
+            role="group"
+            aria-label="Trạng thái tin đăng"
             className={[
               "absolute top-full z-20 mt-1 w-56 rounded-xl",
               "border border-slate-200 bg-white p-2 shadow-lg",

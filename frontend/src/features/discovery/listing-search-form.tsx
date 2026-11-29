@@ -106,8 +106,8 @@ export function ListingSearchForm() {
           autoComplete="off"
         />
       </label>
-      <label className="mt-5 grid gap-2 text-sm sm:mt-6">
-        <span className="flex items-center gap-2">
+      <div className="mt-5 grid gap-2 text-sm sm:mt-6">
+        <label htmlFor="home-ward" className="flex items-center gap-2">
           <span className="flex size-5 shrink-0 items-center justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -118,7 +118,7 @@ export function ListingSearchForm() {
             />
           </span>
           Phường/Xã
-        </span>
+        </label>
         <span className="relative">
           <DiscoveryWardPicker
             id="home-ward"
@@ -133,7 +133,7 @@ export function ListingSearchForm() {
             ⌄
           </span>
         </span>
-      </label>
+      </div>
       <label className="mt-5 grid gap-2 text-sm sm:mt-6">
         <span className="flex items-center gap-2">
           <span className="text-[#66a3bf]">

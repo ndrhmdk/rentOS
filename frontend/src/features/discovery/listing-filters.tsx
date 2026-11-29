@@ -53,7 +53,25 @@ export function ListingFilters({
   onToggleFilters: () => void;
 }) {
   const router = useRouter();
-  const state = parseListingSearchParams(new URLSearchParams(query));
+  let state: ListingSearchState;
+  try {
+    state = parseListingSearchParams(new URLSearchParams(query));
+  } catch {
+    state = {
+      ward: "",
+      street: "",
+      moveInDate: "",
+      minRent: "",
+      maxRent: "",
+      unitKind: "",
+      bedrooms: "",
+      bathrooms: "",
+      occupants: "",
+      amenities: [],
+      pets: "",
+      page: 1,
+    };
+  }
   const [panel, setPanel] = useState<BarPanel | null>(null);
   const [placeDraft, setPlaceDraft] = useState<{
     sourceWard: string;
@@ -238,6 +256,8 @@ export function ListingFilters({
           </AnchoredMenu>
           <button
             type="button"
+            aria-expanded={filtersOpen}
+            aria-haspopup="dialog"
             className="inline-flex h-11 items-center gap-2 rounded-full border border-[#c9d3e0] bg-white px-4 text-sm font-semibold whitespace-nowrap"
             onClick={onToggleFilters}
           >
@@ -715,7 +735,10 @@ function vndToMillionsInput(vnd: string): string {
   if (vnd === "") return "";
   const value = Number(vnd) / 1_000_000;
   if (!Number.isFinite(value)) return "";
-  return value.toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+  return value.toLocaleString("vi-VN", {
+    maximumFractionDigits: 3,
+    useGrouping: false,
+  });
 }
 
 function sanitizeMillions(raw: string): string {

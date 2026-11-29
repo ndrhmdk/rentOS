@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Pagination } from "@/components/pagination";
 import { ApiError } from "@/lib/http/client";
 import { type ParticipantTenancySummary } from "@/lib/tenancies/types";
 import { getOwnerTenancies } from "@/lib/tenancies/api";
@@ -122,6 +123,8 @@ export default function OwnerTenanciesPage() {
   const router = useRouter();
   const [tenancies, setTenancies] = useState<ParticipantTenancySummary[]>([]);
   const [tab, setTab] = useState<TabId>("all");
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -134,8 +137,11 @@ export default function OwnerTenanciesPage() {
       setError("");
 
       try {
-        const result = await getOwnerTenancies({ page: 1, perPage: 20 });
-        if (active) setTenancies(result.data);
+        const result = await getOwnerTenancies({ page, perPage: 20 });
+        if (active) {
+          setTenancies(result.data);
+          setLastPage(result.meta?.last_page ?? 1);
+        }
       } catch (caught) {
         if (!active) return;
 
@@ -159,7 +165,7 @@ export default function OwnerTenanciesPage() {
     return () => {
       active = false;
     };
-  }, [retry, router]);
+  }, [page, retry, router]);
 
   const visible = tenancies.filter((item) => matchesTab(item, tab));
 
@@ -332,6 +338,15 @@ export default function OwnerTenanciesPage() {
               </tbody>
             </table>
           </div>
+          {lastPage > 1 && (
+            <div className="flex justify-center border-t border-slate-100 px-4 py-4">
+              <Pagination
+                current={page}
+                lastPage={lastPage}
+                onSelect={setPage}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

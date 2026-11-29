@@ -195,4 +195,15 @@ describe("ListingFilters", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(mockReplace).not.toHaveBeenCalled();
   });
+
+  it("does not crash on invalid move_in_date URL params and preserves billion-VND price inputs", async () => {
+    const user = userEvent.setup();
+    expect(() => renderFilters("move_in_date=invalid")).not.toThrow();
+
+    cleanup();
+    renderFilters("max_rent=1000000000");
+    await user.click(screen.getByRole("button", { name: /Đến 1\.000 triệu/ }));
+    const maxInput = screen.getByLabelText(/Tối đa/) as HTMLInputElement;
+    expect(maxInput.value).toBe("1000");
+  });
 });
